@@ -92,8 +92,11 @@ SMTP_CONFIG_FILE = BASE_DIR / ".smtp_config.json"
 INSTANCE_LABEL = os.environ.get("INSTANCE_LABEL", "Mail Blaster")
 INSTANCE_COLOR = os.environ.get("INSTANCE_COLOR", "#2563eb")
 # Product link slots: 1 = single {product_url} (personal-instance behaviour),
-# 2 = {product_url} + {product_url_2} dual buttons. 0 = auto (dual only for the
-# legacy allyinfo instance whose label matches; keeps old deployments identical).
+# 2 = {product_url} + {product_url_2} dual buttons, 3 = three buttons
+# ({product_url} + {product_url_2} + {product_url_3}).
+# 0 = auto (dual only for the legacy allyinfo instance whose label matches;
+# keeps old deployments identical). To upgrade an instance to three links,
+# set PRODUCT_LINKS=3 explicitly.
 PRODUCT_LINKS = int(os.environ.get("PRODUCT_LINKS", "0") or 0)
 JOB_STATE_FILE = Path(os.environ.get("JOB_STATE_FILE", str(BASE_DIR / "data" / "job_state.json")))
 JOB_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -1508,11 +1511,38 @@ def index():
 <p style="margin:0 0 24px 0;text-align:center;">
   <a href="{product_url}" style="color:#0066cc;text-decoration:underline;font-size:15px;">🔗 View the product</a>
 </p>'''
-    # Two product links are opt-in per deployment via PRODUCT_LINKS (env).
+    # Product link slots are opt-in per deployment via PRODUCT_LINKS (env).
     # Back-compat: the first enterprise instance (allyinfo) has no PRODUCT_LINKS
     # variable but its label IS "Liveology 企业邮箱", so keep that old check too.
     dual = PRODUCT_LINKS == 2 or (PRODUCT_LINKS == 0 and INSTANCE_LABEL == "Liveology 企业邮箱")
-    if dual:
+    triple = PRODUCT_LINKS == 3
+    if triple:
+        product_fields = '''  <div class="grid2">
+    <div>
+      <label>产品链接 1 <span class="snippet">{product_url}</span></label>
+      <input type="text" id="rp-product_url" placeholder="第一个产品链接：TikTok Shop / 官网 / Taplink">
+    </div>
+    <div>
+      <label>产品链接 2 <span class="snippet">{product_url_2}</span></label>
+      <input type="text" id="rp-product_url_2" placeholder="第二个产品链接：TikTok Shop / 官网 / Taplink">
+    </div>
+  </div>
+  <div class="grid2">
+    <div>
+      <label>产品链接 3 <span class="snippet">{product_url_3}</span></label>
+      <input type="text" id="rp-product_url_3" placeholder="第三个产品链接：TikTok Shop / 官网 / Taplink">
+    </div>
+  </div>'''
+        product_block = '''<!-- 产品链接（三个产品） -->
+<p style="margin:0 0 12px 0;font-size:14px;color:#000000;font-weight:bold;">
+  <span style="display:inline-block;width:4px;height:14px;background:#1a73e8;vertical-align:middle;margin-right:8px;border-radius:2px;"></span>Choose a product to explore
+</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px 0;">
+  <tr><td align="left" style="padding:4px 0;"><a href="{product_url}" target="_blank" rel="noopener" style="display:inline-block;background:#f1f3f4;color:#1a73e8;padding:9px 18px;border-radius:20px;text-decoration:none;font-size:14px;font-weight:600;">Product 1</a></td></tr>
+  <tr><td align="left" style="padding:4px 0;"><a href="{product_url_2}" target="_blank" rel="noopener" style="display:inline-block;background:#f1f3f4;color:#1a73e8;padding:9px 18px;border-radius:20px;text-decoration:none;font-size:14px;font-weight:600;">Product 2</a></td></tr>
+  <tr><td align="left" style="padding:4px 0;"><a href="{product_url_3}" target="_blank" rel="noopener" style="display:inline-block;background:#f1f3f4;color:#1a73e8;padding:9px 18px;border-radius:20px;text-decoration:none;font-size:14px;font-weight:600;">Product 3</a></td></tr>
+</table>'''
+    elif dual:
         product_fields = '''  <div class="grid2">
     <div>
       <label>产品链接 1 <span class="snippet">{product_url}</span></label>
@@ -1877,7 +1907,7 @@ const editor = CodeMirror.fromTextArea(document.getElementById('html-editor'), {
 // Excel files are intentionally NOT persisted in localStorage; re-upload the list after refresh.
 const DRAFT_STORAGE_KEY = 'mail_blaster_draft_v1';
 const DRAFT_FIELD_IDS = [
-  'subject', 'rp-category_type', 'rp-brand_name', 'rp-product_url', 'rp-product_url_2',
+  'subject', 'rp-category_type', 'rp-brand_name', 'rp-product_url', 'rp-product_url_2', 'rp-product_url_3',
   'rp-picture_url', 'rp-product_price', 'test-email', 'min-delay',
   'max-delay', 'smtp-name', 'draft-limit', 'draft-delay'
 ];
@@ -2210,7 +2240,7 @@ async function searchTrace() {
 
 function collectRoundParams() {
   const params = {};
-  ['category_type', 'brand_name', 'product_url', 'product_url_2', 'picture_url', 'product_price'].forEach(key => {
+  ['category_type', 'brand_name', 'product_url', 'product_url_2', 'product_url_3', 'picture_url', 'product_price'].forEach(key => {
     const el = document.getElementById('rp-' + key);
     if (el && el.value.trim()) params[key] = el.value.trim();
   });
@@ -2434,6 +2464,11 @@ async function startDrafts() {
   if (!html || !html.trim()) { alert('请填写邮件正文'); return; }
   if (emailColIdx === null) { alert('请先上传 Excel 并选择邮箱列'); return; }
   const limit = parseInt(document.getElementById('draft-limit').value || '0', 10);
+  // Guard: an unfilled link-3 field would leave {product_url_3} verbatim in emails.
+  const link3El = document.getElementById('rp-product_url_3');
+  if (html.indexOf('{product_url_3}') !== -1 && (!link3El || !link3El.value.trim())) {
+    if (!confirm('检测到模板中使用了 {product_url_3}，但「产品链接 3」尚未填写。\n\n继续将导致邮件里出现 {product_url_3} 字样。\n仍要继续吗？')) return;
+  }
   const ok = confirm(
     `将创建 Gmail 草稿（不会发送任何邮件）：\n\n` +
     `🏷 实例: __INSTANCE_LABEL__\n` +
